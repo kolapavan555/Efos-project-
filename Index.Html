@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LeadCal</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class'
+    }
+  </script>
+  
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  
+  <style>
+    .nav-link { transition: all 0.2s ease; }
+    .card { transition: all 0.3s ease; }
+    
+    @media (min-width: 768px) {
+      .nav-link:hover { transform: translateX(4px); }
+      .card:hover { transform: translateY(-4px); box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1); }
+    }
+    
+
+    input, select, textarea {
+      color: #000000 !important;
+      background-color: #f3f4f6 !important;
+    }
+    
+    html.dark input, html.dark select, html.dark textarea {
+      color: #ffffff !important;
+      background-color: #1f2937 !important;
+    }
+
+    /* Fix for browser autofill yellow/blue background overrides */
+    input:-webkit-autofill,
+    input:-webkit-autofill:hover, 
+    input:-webkit-autofill:focus {
+      -webkit-text-fill-color: #000000 !important;
+      transition: background-color 5000s ease-in-out 0s;
+    }
+
+    html.dark input:-webkit-autofill,
+    html.dark input:-webkit-autofill:hover, 
+    html.dark input:-webkit-autofill:focus {
+      -webkit-text-fill-color: #ffffff !important;
+      transition: background-color 5000s ease-in-out 0s;
+    }
+
+    /* Sidebar Mobile Visibility handling */
+    @media (max-width: 767px) {
+      .sidebar-open { transform: translateX(0); }
+      .sidebar-closed { transform: translateX(-100%); }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-950 text-gray-800 dark:text-gray-200 min-h-screen font-sans antialiased">
+
+  <div class="md:hidden flex items-center justify-between bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 py-3 sticky top-0 z-40">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-lg">E</div>
+      <span class="text-xl font-bold tracking-tight">LeadCal</span>
+    </div>
+    <button id="mobile-menu-toggle" class="p-2 text-gray-600 dark:text-gray-300 focus:outline-none">
+      <i data-lucide="menu" class="w-6 h-6"></i>
+    </button>
+  </div>
+
+  <div class="flex h-screen overflow-hidden relative">
+    
+    <div id="sidebar-backdrop" class="hidden fixed inset-0 bg-black/50 z-40 md:hidden"></div>
+
+    <div id="sidebar" class="sidebar-closed fixed inset-y-0 left-0 w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col z-50 transition-transform duration-300 md:translate-x-0 md:static md:z-auto">
+      <div class="p-6 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 bg-indigo-600 rounded-2xl flex items-center justify-center text-white font-bold text-xl">E</div>
+            <h1 class="text-2xl font-bold tracking-tight">LeadCal</h1>
+          </div>
+          <p class="text-xs text-gray-500 mt-1">Student's Lead Score Calculator</p>
+        </div>
+        <button id="mobile-menu-close" class="md:hidden p-1 text-gray-400 hover:text-gray-600">
+          <i data-lucide="x" class="w-6 h-6"></i>
+        </button>
+      </div>
+      
+      <div class="flex-1 p-4 space-y-1 overflow-y-auto">
+        <button id="nav-dashboard" class="nav-link w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-400 font-medium text-left">
+          <i data-lucide="home" class="w-5 h-5"></i>
+          <span>Dashboard</span>
+        </button>
+        <button id="nav-add" class="nav-link w-full flex items-center gap-3 px-4 py-3 rounded-2xl hover:bg-gray-100 dark:hover:bg-gray-800 font-medium text-left">
+          <i data-lucide="user-plus" class="w-5 h-5"></i>
+          <span>Add Student</span>
+        </button>
+        <button id="nav-analytics" class="nav-link w-full flex items-center gap-3 px-4 py-3 rounded-2xl hover:bg-gray-100 dark:hover:bg-gray-800 font-medium text-left">
+          <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+          <span>Analytics</span>
+        </button>
+      </div>
+      
+      <div class="p-4 border-t border-gray-200 dark:border-gray-800">
+        <button id="theme-toggle" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-2xl hover:bg-gray-100 dark:hover:bg-gray-800 transition">
+          <i data-lucide="sun" class="w-5 h-5 block dark:hidden"></i>
+          <i data-lucide="moon" class="w-5 h-5 hidden dark:block"></i>
+          <span class="text-sm font-medium">Toggle Theme</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="flex-1 flex flex-col overflow-hidden w-full">
+      
+      <header class="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 md:px-8 py-4 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between z-10">
+        <h2 id="page-title" class="text-xl md:text-2xl font-semibold">Dashboard</h2>
+        <div class="w-full sm:w-auto relative">
+          <input id="search-input" type="text" placeholder="Search students..."
+                 class="w-full sm:w-80 border border-gray-300 dark:border-gray-700 rounded-3xl py-2.5 px-4 pl-11 text-sm focus:outline-none focus:border-indigo-500">
+          <i data-lucide="search" class="absolute left-4 top-3 text-gray-400 w-4 h-4"></i>
+        </div>
+      </header>
+
+      <div class="flex-1 overflow-y-auto p-4 md:p-8">
+        
+        <div id="view-dashboard" class="space-y-6 md:space-y-8">
+          
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+            <div class="bg-white dark:bg-gray-900 rounded-3xl p-5 md:p-6 card border border-gray-100 dark:border-gray-800">
+              <div class="flex justify-between items-center">
+                <div>
+                  <p class="text-gray-500 text-xs md:text-sm">Total Students</p>
+                  <h3 id="total-leads" class="text-3xl md:text-4xl font-bold mt-1">0</h3>
+                </div>
+                <div class="w-10 h-10 md:w-12 md:h-12 bg-indigo-100 dark:bg-indigo-900 rounded-xl md:rounded-2xl flex items-center justify-center text-indigo-600">
+                  <i data-lucide="users" class="w-5 h-5 md:w-7 md:h-7"></i>
+                </div>
+              </div>
+            </div>
+            <div class="bg-white dark:bg-gray-900 rounded-3xl p-5 md:p-6 card border border-gray-100 dark:border-gray-800">
+              <div class="flex justify-between items-center">
+                <div>
+                  <p class="text-gray-500 text-xs md:text-sm">Avg. Score</p>
+                  <h3 id="avg-score" class="text-3xl md:text-4xl font-bold mt-1">0%</h3>
+                </div>
+                <div class="w-10 h-10 md:w-12 md:h-12 bg-teal-100 dark:bg-teal-900 rounded-xl md:rounded-2xl flex items-center justify-center text-teal-600">
+                  <i data-lucide="zap" class="w-5 h-5 md:w-7 md:h-7"></i>
+                </div>
+              </div>
+            </div>
+            <div class="bg-white dark:bg-gray-900 rounded-3xl p-5 md:p-6 card border border-gray-100 dark:border-gray-800 sm:col-span-2 lg:col-span-1">
+              <div class="flex justify-between items-center">
+                <div>
+                  <p class="text-gray-500 text-xs md:text-sm">Conversion Rate</p>
+                  <h3 id="conversion-rate" class="text-3xl md:text-4xl font-bold mt-1">0%</h3>
+                </div>
+                <div class="w-10 h-10 md:w-12 md:h-12 bg-emerald-100 dark:bg-emerald-900 rounded-xl md:rounded-2xl flex items-center justify-center text-emerald-600">
+                  <i data-lucide="target" class="w-5 h-5 md:w-7 md:h-7"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+              <h3 class="font-semibold text-base md:text-lg">Recent Students</h3>
+              <select id="status-filter" class="w-full sm:w-auto border border-gray-300 dark:border-gray-700 rounded-2xl px-4 py-2 text-sm focus:outline-none">
+                <option value="All">All Students</option>
+                <option value="New">New</option>
+                <option value="Contacted">Contacted</option>
+                <option value="Qualified">Qualified</option>
+                <option value="Enrolled">Enrolled</option>
+                <option value="Lost">Lost</option>
+              </select>
+            </div>
+            
+            <div class="bg-white dark:bg-gray-900 rounded-2xl md:rounded-3xl overflow-hidden border border-gray-100 dark:border-gray-800">
+              <div class="hidden md:block overflow-x-auto">
+                <table class="w-full">
+                  <thead>
+                    <tr class="border-b border-gray-200 dark:border-gray-800 text-xs uppercase text-gray-500">
+                      <th class="text-left py-4 px-6 font-medium">Student</th>
+                      <th class="text-left py-4 px-6 font-medium">Course</th>
+                      <th class="text-left py-4 px-6 font-medium">City</th>
+                      <th class="text-left py-4 px-6 font-medium">Score</th>
+                      <th class="text-left py-4 px-6 font-medium">Status</th>
+                      <th class="w-24"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="leads-table-body" class="text-sm"></tbody>
+                </table>
+              </div>
+              
+              <div id="leads-mobile-container" class="block md:hidden divide-y divide-gray-100 dark:divide-gray-800"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="view-add" class="hidden max-w-2xl mx-auto">
+          <div class="bg-white dark:bg-gray-900 rounded-2xl md:rounded-3xl p-5 md:p-8 border border-gray-100 dark:border-gray-800">
+            <h2 class="text-xl md:text-2xl font-semibold mb-6">Add New Student</h2>
+            <form id="student-form" class="space-y-4 md:space-y-6">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">Full Name</label>
+                  <input type="text" id="name" required class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">Email</label>
+                  <input type="email" id="email" required class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6">
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">Phone</label>
+                  <input type="tel" id="phone" required maxlength="10" class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">City</label>
+                  <input type="text" id="city" required class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">Age</label>
+                  <input type="number" id="age" required value="18" class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">Course</label>
+                  <select id="course" required class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                    <option value="">Select Course</option>
+                    <option value="BTech">BTech</option>
+                    <option value="BCA">BCA</option>
+                    <option value="BSc Computer Science">BSc Computer Science</option>
+                    <option value="MBA">MBA</option>
+                    <option value="MCA">MCA</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium mb-1.5">Qualification</label>
+                  <select id="qualification" required class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm focus:outline-none focus:border-indigo-500">
+                    <option value="">Select Qualification</option>
+                    <option value="12th Completed">12th Completed</option>
+                    <option value="Graduation">Graduation</option>
+                    <option value="Post Graduation">Post Graduation</option>
+                  </select>
+                </div>
+              </div>
+              <div class="flex flex-col sm:flex-row gap-4 sm:gap-6">
+                <div class="flex-1">
+                  <label class="block text-sm font-medium mb-1.5">Website Visits</label>
+                  <input type="number" id="visits" value="1" class="w-full rounded-2xl border border-gray-300 dark:border-gray-700 px-4 py-3 text-sm">
+                </div>
+                <div class="flex items-end pb-3">
+                  <label class="flex items-center gap-3 cursor-pointer select-none">
+                    <input type="checkbox" id="brochure-downloaded" class="w-5 h-5 accent-indigo-600">
+                    <span class="text-sm font-medium">Downloaded Brochure</span>
+                  </label>
+                </div>
+              </div>
+              <button type="submit" id="submit-btn"
+                      class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3.5 rounded-2xl text-base md:text-lg transition shadow-md">
+                Register Student
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div id="view-analytics" class="hidden space-y-6">
+          <h2 class="text-xl md:text-2xl font-semibold">Analytics</h2>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-white dark:bg-gray-900 rounded-2xl md:rounded-3xl p-5 md:p-8 border border-gray-100 dark:border-gray-800">
+              <h3 class="font-semibold text-base md:text-lg mb-6">Course Distribution</h3>
+              <div id="course-list" class="space-y-4"></div>
+            </div>
+            <div class="bg-white dark:bg-gray-900 rounded-2xl md:rounded-3xl p-5 md:p-8 border border-gray-100 dark:border-gray-800">
+              <h3 class="font-semibold text-base md:text-lg mb-6">Student Status</h3>
+              <div id="status-list" class="space-y-4"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <div id="student-drawer" class="hidden fixed right-0 top-0 h-full w-full max-w-lg bg-white dark:bg-gray-900 shadow-2xl z-50"></div>
+
+  <script>
+    const CONNECT_URL = "https://jscswdeleeejykwtjzqp.supabase.co";
+    const ACCESS_TOKEN = "sb_publishable_bPdTIxhWh_iMjv7UuPx7uA_1xsY2F63";
+    const systemDatabaseInstance = window.supabase.createClient(CONNECT_URL, ACCESS_TOKEN);
+    let localDataCollection = [];
+    let layoutSortingConfig = { key: 'weight', direction: 'desc' };
+    let currentSelectedStudentId = null;
+    let databaseSearchThrottleTimer = null;
+
+    function sanitizeInputPayload(rawHtmlStr) {
+      if (!rawHtmlStr) return '';
+      return rawHtmlStr.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+    }
+
+    function testSearchMatch(baseFieldText, searchKeyword) {
+      baseFieldText = (baseFieldText || '').toLowerCase();
+      searchKeyword = (searchKeyword || '').toLowerCase();
+      return !searchKeyword || baseFieldText.includes(searchKeyword);
+    }
+
+    function computeDeterministicWeightScore(studentRow) {
+      let calculationValue = 30;
+      if (studentRow.course === 'BTech') calculationValue += 25;
+      else if (studentRow.course === 'BSc Computer Science') calculationValue += 20;
+      else if (studentRow.course === 'BCA') calculationValue += 15;
+      else if (studentRow.course === 'MBA') calculationValue += 15;
+      else if (studentRow.course === 'MCA') calculationValue += 15;
+      else if (studentRow.course === 'BBA') calculationValue += 10;
+      else if (studentRow.course === 'BCom') calculationValue += 8;
+      else if (studentRow.course === 'Data Science Diploma') calculationValue += 10;
+      else if (studentRow.course === 'AI Tools') calculationValue += 8;
+
+      if (studentRow.qualification === 'Post Graduation') calculationValue += 25;
+      else if (studentRow.qualification === 'Graduation') calculationValue += 20;
+      else if (studentRow.qualification === '12th Completed') calculationValue += 15;
+      else if (studentRow.qualification === 'Diploma') calculationValue += 12;
+      else if (studentRow.qualification === 'ITI') calculationValue += 10;
+      else if (studentRow.qualification === '10th Completed') calculationValue += 5;
+
+      if (studentRow.age >= 17 && studentRow.age <= 20) calculationValue += 15;
+      else if (studentRow.age >= 21 && studentRow.age <= 24) calculationValue += 8;
+      else calculationValue += 3;
+
+      if (studentRow.website_visits >= 4) calculationValue += 20;
+      if (studentRow.brochure_downloaded) calculationValue += 15;
+      else if (studentRow.website_visits >= 3) calculationValue -= 10;
+
+      let normalizedPercentage = Math.round((calculationValue / 125) * 100);
+      if (studentRow.status === 'Lost') normalizedPercentage = 5;
+      if (studentRow.status === 'Enrolled') normalizedPercentage = 100;
+
+      normalizedPercentage = Math.max(0, Math.min(100, normalizedPercentage));
+      return { finalWeight: normalizedPercentage };
+    }
+
+    function processAnalyticsAndGraphedFunnels() {
+      const courses = { 'BTech': 0, 'BCA': 0, 'BSc Computer Science': 0, 'BBA': 0, 'BCom': 0, 'MBA': 0, 'MCA': 0, 'Data Science Diploma': 0, 'AI Tools': 0 };
+      const stages = { 'New': 0, 'Contacted': 0, 'Qualified': 0, 'Enrolled': 0, 'Lost': 0 };
+      const total = localDataCollection.length;
+
+      localDataCollection.forEach(item => {
+        if (courses[item.course] !== undefined) courses[item.course]++;
+        if (stages[item.status] !== undefined) stages[item.status]++;
+      });
+
+      const courseContainer = document.getElementById('course-list');
+      if (courseContainer) {
+        courseContainer.innerHTML = Object.keys(courses).map(key => {
+          const pct = total > 0 ? Math.round((courses[key] / total) * 100) : 0;
+          return `<div class="space-y-1"><div class="flex justify-between text-xs font-semibold"><span>${key}</span><span class="text-slate-400 dark:text-slate-500">${courses[key]} (${pct}%)</span></div><div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div class="h-full bg-indigo-600" style="width: ${pct}%"></div></div></div>`;
+        }).join('');
+      }
+
+      const stageContainer = document.getElementById('status-list');
+      if (stageContainer) {
+        stageContainer.innerHTML = Object.keys(stages).map(key => {
+          const pct = total > 0 ? Math.round((stages[key] / total) * 100) : 0;
+          return `<div class="space-y-1"><div class="flex justify-between text-xs font-semibold"><span>${key}</span><span class="text-slate-400 dark:text-slate-500">${stages[key]} (${pct}%)</span></div><div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div class="h-full bg-emerald-500" style="width: ${pct}%"></div></div></div>`;
+        }).join('');
+      }
+    }
+
+    function syncMetricsDisplays() {
+      const total = localDataCollection.length;
+      let weightSum = 0;
+      let enrolled = 0;
+      localDataCollection.forEach(item => {
+        const metrics = computeDeterministicWeightScore(item);
+        weightSum += metrics.finalWeight;
+        if (item.status === 'Enrolled') enrolled++;
+      });
+      document.getElementById('total-leads').innerText = total;
+      document.getElementById('avg-score').innerText = total > 0 ? `${Math.round(weightSum / total)}%` : "0%";
+      document.getElementById('conversion-rate').innerText = `${total > 0 ? Math.round((enrolled / total) * 100) : 0}%`;
+      processAnalyticsAndGraphedFunnels();
+    }
+
+    async function fetchActiveDatabaseRecords() {
+      const tbody = document.getElementById('leads-table-body');
+      const mobContainer = document.getElementById('leads-mobile-container');
+      const loaderHtml = `<div class="text-center py-8 text-slate-400 w-full">Loading records...</div>`;
+      
+      if (tbody && localDataCollection.length === 0) tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400">Loading records...</td></tr>`;
+      if (mobContainer && localDataCollection.length === 0) mobContainer.innerHTML = loaderHtml;
+      
+      const { data, error } = await systemDatabaseInstance.from('leads').select('*');
+      if (error) {
+        const errorHtml = `<div class="text-center py-8 text-rose-500 font-bold">Error loading backend data.</div>`;
+        if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-rose-500 font-bold">Error loading backend data.</td></tr>`;
+        if (mobContainer) mobContainer.innerHTML = errorHtml;
+        return;
+      }
+      localDataCollection = data || [];
+      executeSortingRoutine();
+    }
+
+    function executeSortingRoutine() {
+      const k = layoutSortingConfig.key;
+      const dir = layoutSortingConfig.direction === 'asc' ? 1 : -1;
+      localDataCollection.sort((a, b) => {
+        if (k === 'weight') {
+          return (computeDeterministicWeightScore(a).finalWeight - computeDeterministicWeightScore(b).finalWeight) * dir;
+        }
+        let valA = (a[k] || '').toString().toLowerCase();
+        let valB = (b[k] || '').toString().toLowerCase();
+        return valA.localeCompare(valB) * dir;
+      });
+      assembleMainGridDisplayTable();
+      syncMetricsDisplays();
+    }
+
+    function assembleMainGridDisplayTable() {
+      const tbody = document.getElementById('leads-table-body');
+      const mobContainer = document.getElementById('leads-mobile-container');
+      if (!tbody || !mobContainer) return;
+      
+      const searchVal = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
+      const statusFilter = document.getElementById('status-filter')?.value || 'All';
+
+      const displayedRecords = localDataCollection.filter(item => {
+        const matchesSearch = testSearchMatch(item.name, searchVal) || testSearchMatch(item.city, searchVal) || testSearchMatch(item.course, searchVal);
+        const matchesStatus = statusFilter === 'All' || item.status === statusFilter;
+        return matchesSearch && matchesStatus;
+      });
+
+      if (displayedRecords.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-slate-400 font-medium">No students found.</td></tr>`;
+        mobContainer.innerHTML = `<div class="text-center py-8 text-slate-400 font-medium">No students found.</div>`;
+        return;
+      }
+
+      // Assemble Desktop Layout Variant Display Table Data Rows
+      tbody.innerHTML = displayedRecords.map(item => {
+        const { finalWeight } = computeDeterministicWeightScore(item);
+        return `
+          <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50 border-b border-gray-200 dark:border-gray-800 transition-colors">
+            <td class="py-4 px-6 font-medium">${sanitizeInputPayload(item.name)}</td>
+            <td class="py-4 px-6 text-gray-600 dark:text-gray-400">${sanitizeInputPayload(item.course)}</td>
+            <td class="py-4 px-6 text-gray-600 dark:text-gray-400">${sanitizeInputPayload(item.city)}</td>
+            <td class="py-4 px-6">
+              <span class="px-2.5 py-0.5 bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 rounded-full text-xs font-medium">${finalWeight}%</span>
+            </td>
+            <td class="py-4 px-6">
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full ${getStatusColor(item.status)}">${item.status}</span>
+            </td>
+            <td class="py-4 px-6 text-right">
+              <button onclick="openProfileViewerDrawer('${item.id}')" class="text-indigo-600 hover:text-indigo-700 font-medium text-sm">View</button>
+            </td>
+          </tr>`;
+      }).join('');
+
+
+      mobContainer.innerHTML = displayedRecords.map(item => {
+        const { finalWeight } = computeDeterministicWeightScore(item);
+        return `
+          <div class="p-4 space-y-3">
+            <div class="flex justify-between items-start">
+              <div>
+                <h4 class="font-semibold text-gray-900 dark:text-gray-100">${sanitizeInputPayload(item.name)}</h4>
+                <p class="text-xs text-gray-500 mt-0.5">${sanitizeInputPayload(item.course)} &middot; ${sanitizeInputPayload(item.city)}</p>
+              </div>
+              <span class="px-2.5 py-0.5 text-xs font-medium rounded-full ${getStatusColor(item.status)}">${item.status}</span>
+            </div>
+            <div class="flex justify-between items-center pt-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs text-gray-400">Match Score:</span>
+                <span class="px-2 py-0.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded text-xs font-semibold">${finalWeight}%</span>
+              </div>
+              <button onclick="openProfileViewerDrawer('${item.id}')" class="text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/80 px-3 py-1.5 rounded-lg">
+                View Details
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function getStatusColor(status) {
+      if (status === 'Enrolled') return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300';
+      if (status === 'New') return 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300';
+      return 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300';
+    }
+
+    window.openProfileViewerDrawer = function(id) {
+      const item = localDataCollection.find(x => x.id == id);
+      if (!item) return;
+      alert(`Profile: ${item.name}\nScore: ${computeDeterministicWeightScore(item).finalWeight}%`);
+    };
+
+    document.getElementById('student-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('submit-btn');
+        if (btn) btn.disabled = true;
+
+        const dataPackage = {
+            name: document.getElementById('name').value.trim(),
+            email: document.getElementById('email').value.trim(),
+            phone: document.getElementById('phone').value.trim(),
+            city: document.getElementById('city').value.trim(),
+            age: parseInt(document.getElementById('age').value),
+            website_visits: parseInt(document.getElementById('visits').value),
+            brochure_downloaded: document.getElementById('brochure-downloaded').checked,
+            qualification: document.getElementById('qualification').value,
+            course: document.getElementById('course').value,
+            status: "New", notes: ""
+        };
+
+        const { error } = await systemDatabaseInstance.from('leads').insert([dataPackage]);
+        if (error) {
+            alert(error.message);
+            if (btn) btn.disabled = false;
+            return;
+        }
+        alert("Student registered successfully!");
+        document.getElementById('student-form').reset();
+        await fetchActiveDatabaseRecords();
+        if (btn) btn.disabled = false;
+    });
+
+    document.getElementById('search-input')?.addEventListener('input', () => {
+      clearTimeout(databaseSearchThrottleTimer);
+      databaseSearchThrottleTimer = setTimeout(assembleMainGridDisplayTable, 100);
+    });
+
+    // FIXED: LIGHT/DARK THEME TOGGLE ENGINE DEFAULTS TO LIGHT
+    function initializeThemeToggleEngine() {
+      const themeToggleBtn = document.getElementById('theme-toggle');
+
+      if (localStorage.getItem('theme-view-mode') === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+        localStorage.setItem('theme-view-mode', 'light');
+      }
+
+      themeToggleBtn?.addEventListener('click', () => {
+        if (document.documentElement.classList.contains('dark')) {
+          document.documentElement.classList.remove('dark');
+          localStorage.setItem('theme-view-mode', 'light');
+        } else {
+          document.documentElement.classList.add('dark');
+          localStorage.setItem('theme-view-mode', 'dark');
+        }
+        if (window.lucide) window.lucide.createIcons();
+      });
+    }
+
+    // Interactive Core App Drawer Screen View Switch Interceptors
+    function switchScreenView(targetId, titleText, triggerElement) {
+      ['view-dashboard', 'view-add', 'view-analytics'].forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+      });
+      document.getElementById(targetId).classList.remove('hidden');
+      document.getElementById('page-title').innerText = titleText;
+      
+      // Update sidebar active highlights states styles loops
+      document.querySelectorAll('.nav-link').forEach(el => {
+        el.classList.remove('bg-indigo-50', 'dark:bg-indigo-950', 'text-indigo-700', 'dark:text-indigo-400');
+        el.classList.add('hover:bg-gray-100', 'dark:hover:bg-gray-800');
+      });
+      triggerElement.classList.add('bg-indigo-50', 'dark:bg-indigo-950', 'text-indigo-700', 'dark:text-indigo-400');
+      triggerElement.classList.remove('hover:bg-gray-100', 'dark:hover:bg-gray-800');
+
+      // Automate Closing Drawer menu panel logic layer structures across responsive breakpoints viewport changes
+      closeMobileSidebarMenuAction();
+    }
+
+    function openMobileSidebarMenuAction() {
+      document.getElementById('sidebar').classList.remove('sidebar-closed');
+      document.getElementById('sidebar').classList.add('sidebar-open');
+      document.getElementById('sidebar-backdrop').classList.remove('hidden');
+    }
+
+    function closeMobileSidebarMenuAction() {
+      document.getElementById('sidebar').classList.remove('sidebar-open');
+      document.getElementById('sidebar').classList.add('sidebar-closed');
+      document.getElementById('sidebar-backdrop').classList.add('hidden');
+    }
+
+    // Attach Interactive Responsive DOM UI Trigger Event Watchers Hooks
+    document.getElementById('mobile-menu-toggle')?.addEventListener('click', openMobileSidebarMenuAction);
+    document.getElementById('mobile-menu-close')?.addEventListener('click', closeMobileSidebarMenuAction);
+    document.getElementById('sidebar-backdrop')?.addEventListener('click', closeMobileSidebarMenuAction);
+
+    document.getElementById('status-filter')?.addEventListener('change', assembleMainGridDisplayTable);
+    document.getElementById('nav-dashboard')?.addEventListener('click', function() { switchScreenView('view-dashboard', 'Dashboard', this); });
+    document.getElementById('nav-add')?.addEventListener('click', function() { switchScreenView('view-add', 'Add Student', this); });
+    document.getElementById('nav-analytics')?.addEventListener('click', function() { switchScreenView('view-analytics', 'Analytics', this); });
+
+    document.addEventListener("DOMContentLoaded", () => {
+      initializeThemeToggleEngine();
+      if (window.lucide) window.lucide.createIcons();
+      fetchActiveDatabaseRecords();
+    });
+  </script>
+</body>
+</html>
